@@ -7,21 +7,27 @@ import {dagNodes,generateTac,instructionForms,parseExpression,toTree,type Expr} 
 
 type View='dashboard'|'roadmap'|'topics'|'lab'|'practice'|'exam'|'revision'|'progress';
 type Store={done:string[];bookmarks:string[];recent:string[];scores:Record<string,{correct:number;total:number}>;history:{id:string;at:number}[]};
-const STORAGE='compiler-craft-progress-v1';
+const STORAGE='compiler-craft-progress-v1', READING='compiler-craft-reading-v1';
+type ReadingPrefs={theme:'light'|'sepia'|'dark';size:number;highlights:string[];sectionBookmarks:string[]};
+function readReading():ReadingPrefs{try{const x=JSON.parse(localStorage.getItem(READING)||'{}');return {theme:['light','sepia','dark'].includes(x.theme)?x.theme:'light',size:Math.min(22,Math.max(16,Number(x.size)||18)),highlights:Array.isArray(x.highlights)?x.highlights:[],sectionBookmarks:Array.isArray(x.sectionBookmarks)?x.sectionBookmarks:[]};}catch{return {theme:'light',size:18,highlights:[],sectionBookmarks:[]};}}
 function readStore():Store {try{const x=JSON.parse(localStorage.getItem(STORAGE)||'{}');return {done:Array.isArray(x.done)?x.done:[],bookmarks:Array.isArray(x.bookmarks)?x.bookmarks:[],recent:Array.isArray(x.recent)?x.recent:[],scores:x.scores||{},history:x.history||[]};}catch{return {done:[],bookmarks:[],recent:[],scores:{},history:[]};}}
 const initialGrammar="E -> T E'\nE' -> + T E' | ε\nT -> id";
 const lrGrammar="S -> C C\nC -> c C | d";
 const samples=[{label:'LL(1) expressions',grammar:initialGrammar,mode:'LL(1)'},{label:'LR(0) classic',grammar:lrGrammar,mode:'LR(0)'},{label:'SLR(1) expressions',grammar:'E -> E + T | T\nT -> T * F | F\nF -> ( E ) | id',mode:'SLR(1)'},{label:'Nullable grammar',grammar:'S -> A b\nA -> a | ε',mode:'LL(1)'}];
 function App(){
  const [store,setStore]=useState<Store>(readStore),[view,setView]=useState<View>('dashboard'),[active,setActive]=useState('compiler'),[search,setSearch]=useState(''),[sidebar,setSidebar]=useState(false),[toast,setToast]=useState('');
+ const [reading,setReading]=useState<ReadingPrefs>(readReading),[focusMode,setFocusMode]=useState(false),[rightOpen,setRightOpen]=useState(true),[searchOpen,setSearchOpen]=useState(false),[readingProgress,setReadingProgress]=useState(0),[selection,setSelection]=useState('');
  useEffect(()=>localStorage.setItem(STORAGE,JSON.stringify(store)),[store]);
+ useEffect(()=>localStorage.setItem(READING,JSON.stringify(reading)),[reading]);
+ useEffect(()=>{const onScroll=()=>{const el=document.getElementById('lesson-content');if(!el||view!=='topics'){setReadingProgress(0);return;}const rect=el.getBoundingClientRect(),total=el.scrollHeight-window.innerHeight;setReadingProgress(Math.max(0,Math.min(100,Math.round((-rect.top/Math.max(total,1))*100))));};window.addEventListener('scroll',onScroll,{passive:true});onScroll();return()=>window.removeEventListener('scroll',onScroll)},[view,active]);
+ useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if((e.key==='/'&&!['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName))){e.preventDefault();setSearchOpen(true);}if(e.key.toLowerCase()==='f'&&!['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName))setFocusMode(v=>!v);if(view==='topics'&&!['INPUT','TEXTAREA'].includes((e.target as HTMLElement).tagName)){const i=lessons.findIndex(x=>x.id===active);if(e.key==='ArrowRight'&&i<lessons.length-1)openLesson(lessons[i+1].id);if(e.key==='ArrowLeft'&&i>0)openLesson(lessons[i-1].id);}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[view,active]);
  const lesson=lessons.find(x=>x.id===active)??lessons[0];
  const completed=store.done.length,percent=Math.round(completed/lessons.length*100),attempts=Object.values(store.scores).reduce((a,x)=>a+x.total,0),correct=Object.values(store.scores).reduce((a,x)=>a+x.correct,0),accuracy=attempts?Math.round(correct/attempts*100):0;
  const weak=Object.entries(store.scores).filter(([,s])=>s.total>=2&&s.correct/s.total<.6).map(([id])=>id);
  function persist(p:Partial<Store>){setStore(s=>({...s,...p}));}
  function openLesson(id:string){setActive(id);setView('topics');persist({recent:[id,...store.recent.filter(x=>x!==id)].slice(0,5),history:[...store.history,{id,at:Date.now()}].slice(-100)});setSidebar(false);window.scrollTo({top:0,behavior:'smooth'});}
  function answer(lessonId:string,right:boolean){const old=store.scores[lessonId]||{correct:0,total:0};persist({scores:{...store.scores,[lessonId]:{correct:old.correct+(right?1:0),total:old.total+1}}});setToast(right?'Correct — well done!':'Not quite — review the explanation and try again.');setTimeout(()=>setToast(''),2600);}
- const filtered=lessons.filter(x=>x.title.toLowerCase().includes(search.toLowerCase())||x.group.toLowerCase().includes(search.toLowerCase()));
+ const filtered=lessons.filter(x=>[x.title,x.group,x.summary,x.analogy,x.why,x.example,...x.terms,...x.exam,...x.revision].some(v=>v.toLowerCase().includes(search.toLowerCase())));
  const nav:[View,string,any][]=[['dashboard','Dashboard',Compass],['roadmap','Course Roadmap',Layers],['topics','All Topics',BookOpen],['lab','Visual Learning Lab',Brain],['practice','Practice Questions',FileQuestion],['exam','Mock Exams',Clock3],['revision','Revision Notes',Lightbulb],['progress','Progress Tracker',TrendingUp]];
  return <div className="app-shell">
   <aside className={`sidebar ${sidebar?'open':''}`}><div className="brand"><div className="brand-mark"><Code2 size={20}/></div><div><b>CompilerCraft</b><small>EXAM PREP STUDIO</small></div><button className="icon-button mobile-close" onClick={()=>setSidebar(false)} aria-label="Close navigation"><X size={18}/></button></div>
